@@ -1,0 +1,31 @@
+# pi-feedback-memory
+
+A Pi extension that detects dissatisfaction with the coding agent using Jev and asks a separate configured chat model to extract a durable, project-specific correction. The current agent response does **not** wait for either model. Corrections affect only future prompts.
+
+## Install
+
+Requires Pi 1.5.0+, Node.js 22+, a Git repository for each project, `JEV_TOKEN` and a working `PI_COMMIT_MODEL` (e.g. `zai/glm-5.3-flash`) available **in the Pi process environment**. Never place keys in project files. Variables set in `.zshrc` work if Pi was launched from a shell that inherited them; GUI launches may need explicit environment setup.
+
+```sh
+cd /Users/sergiomalkin/Developer/pi-feedback-memory
+npm install
+pi -e /Users/sergiomalkin/Developer/pi-feedback-memory/extensions/feedback-memory.ts
+```
+
+For permanent use, add the repository as a Pi package (`pi install /Users/sergiomalkin/Developer/pi-feedback-memory`) and reload Pi. Alternatively add the absolute extension path to your global Pi settings' `extensions` list. Do not install both ways at once.
+
+## Operation
+
+- Each ordinary user message is queued to `<project>/.pi/feedback-memory/pending/` and passed to Jev (`jev-latest`). Jev gets **only the new user text** and evaluates whether it expresses dissatisfaction with the coding agent's work, not with third parties or product bugs.
+- At probability >= 0.75, the model named by `PI_COMMIT_MODEL` receives the new message plus the previous user request and the agent's visible work on the active branch. Tool output, command arguments and private reasoning are excluded. The model can abstain. Results are validated before storage.
+- Accepted actionable corrections are stored in `<project>/.pi/feedback-memory/memory.json`, locally ignored through that project's `.git/info/exclude`. The extension refuses to use an already tracked memory path. The last 30 rules (up to 6000 characters) are included in the next user turn's system-prompt sections; current explicit user instructions take precedence.
+- A durable queue survives a Pi restart. Errors are shown in the UI; jobs retry on a later prompt or restart, up to three attempts. This is best-effort background processing: an immediate next prompt may precede the completed analysis. `/feedback-memory` shows the local path, rule count and queued count. Edit or delete unwanted rules in `memory.json` while Pi is idle.
+
+Messages and recent visible agent work are sent to the configured remote models. The queue and memory live on disk, not in Git. Don't enable the extension for projects whose conversations must not be sent to those services.
+
+## Development
+
+```sh
+npm test
+npm run typecheck
+```
