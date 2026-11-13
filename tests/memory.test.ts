@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acquireWorker, enqueue, episodeFromEntries, finishJob, memoryPrompt, pending, readJob, readMemory, saveJob, storeMemory } from "../extensions/lib/memory.ts";
-import { detectComplaint, parseAnalysis } from "../extensions/feedback-memory.ts";
+import { acquireWorker, enqueue, episodeFromEntries, finishJob, memoryPrompt, pending, readCooldown, readJob, readMemory, saveCooldown, saveJob, storeMemory } from "../extensions/lib/memory.ts";
+import { detectComplaint, isQuotaError, parseAnalysis, retryDelay } from "../extensions/feedback-memory.ts";
 
 test("episode includes last request, assistant answer and tool names but not tool output/thinking/commands", () => {
   const episode = episodeFromEntries([
@@ -34,6 +34,21 @@ test("durable pending jobs and deduplicated memory", () => {
     job.attempts++;
     saveJob(path, job);
     assert.equal(readJob(path).attempts, 1);
+    job.nextAttemptAt = new Date(Date.now() + 60_000).toISOString();
+    saveJob(path, job);
+    assert.equal(readJob(path).nextAttemptAt, job.nextAttemptAt);
+    job.attempts = 3; // Legacy jobs that hit the old retry limit remain eligible.
+    saveJob(path, job);
+    assert.equal(pending(root).length, 1);
+    saveCooldown(root, { model: "provider/model", until: job.nextAttemptAt });
+    assert.deepEqual(readCooldown(root), { model: "provider/model", until: job.nextAttemptAt });
+    saveCooldown(root, undefined);
+    assert.equal(readCooldown(root), undefined);
+    writeFileSync(join(root, ".pi/feedback-memory/cooldown.json"), "{invalid");
+    assert.equal(readCooldown(root), undefined);
+    writeFileSync(join(root, ".pi/feedback-memory/cooldown.json"), '{"model":"provider/model","until":"invalid"}');
+    assert.equal(readCooldown(root), undefined);
+    saveCooldown(root, undefined);
     const release = acquireWorker(root)!;
     assert.equal(acquireWorker(root), undefined);
     release();
@@ -55,6 +70,18 @@ test("Jev detection uses the token and validates probability", async () => {
   }) as typeof fetch;
   assert.equal(await detectComplaint("not again", "test-token", fake), 0.91);
   await assert.rejects(detectComplaint("foo", "x", (async () => new Response(JSON.stringify({ answers: {} }))) as typeof fetch), /Invalid Jev/);
+});
+
+test("quota detection is explicit; other failures back off without losing the job", () => {
+  for (const message of ["HTTP 429", "rate limit exceeded", "quota exceeded", "insufficient credits", "Analysis ended: error (usage limit reached)"]) {
+    assert.equal(isQuotaError(new Error(message)), true, message);
+  }
+  for (const message of ["Analysis evidence is not a quote from the user", "Analysis ended: error", "Invalid model output"]) {
+    assert.equal(isQuotaError(new Error(message)), false, message);
+  }
+  assert.equal(retryDelay(1), 60_000);
+  assert.equal(retryDelay(2), 120_000);
+  assert.equal(retryDelay(100), 3_600_000);
 });
 
 test("analysis must be valid structured JSON and can abstain", () => {

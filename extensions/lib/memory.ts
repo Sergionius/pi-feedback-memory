@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 export const DIRECTORY = ".pi/feedback-memory";
 const MAX_TEXT = 3500;
-export type Job = { id: string; createdAt: string; complaint: string; episode: string; attempts: number };
+export type Job = { id: string; createdAt: string; complaint: string; episode: string; attempts: number; nextAttemptAt?: string };
+export type Cooldown = { model: string; until: string };
 export type Memory = { id: string; createdAt: string; rule: string; reason: string; evidence: string };
 type SessionEntry = { type: string; message?: { role?: string; content?: unknown; toolName?: string } };
 
@@ -75,6 +76,23 @@ export function pending(root: string): string[] {
   catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }
 }
 export function saveJob(path: string, job: Job): void { atomicJson(path, job); }
+export function readCooldown(root: string): Cooldown | undefined {
+  try {
+    const value: unknown = JSON.parse(readFileSync(join(memoryDir(root), "cooldown.json"), "utf8"));
+    if (!value || typeof value !== "object" || typeof (value as Cooldown).model !== "string" ||
+        typeof (value as Cooldown).until !== "string" || !Number.isFinite(Date.parse((value as Cooldown).until))) return undefined;
+    return value as Cooldown;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+}
+export function saveCooldown(root: string, cooldown: Cooldown | undefined): void {
+  const path = join(memoryDir(root), "cooldown.json");
+  if (!cooldown) { rmSync(path, { force: true }); return; }
+  mkdirSync(memoryDir(root), { recursive: true, mode: 0o700 });
+  atomicJson(path, cooldown);
+}
 export function readJob(path: string): Job { return JSON.parse(readFileSync(path, "utf8")) as Job; }
 export function finishJob(path: string): void { rmSync(path, { force: true }); }
 export function acquireWorker(root: string): (() => void) | undefined {
