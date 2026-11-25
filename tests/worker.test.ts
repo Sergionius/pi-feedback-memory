@@ -111,6 +111,34 @@ test("invalid evidence is retained and retried without claiming a quota error", 
   }
 });
 
+test("evidence differing only in whitespace (terminal line wrap) is accepted", async () => {
+  const root = mkdtempSync(join(tmpdir(), "feedback-wrap-"));
+  const fetchBefore = globalThis.fetch;
+  const tokenBefore = process.env.JEV_TOKEN, modelBefore = process.env.PI_COMMIT_MODEL;
+  process.env.JEV_TOKEN = "test";
+  process.env.PI_COMMIT_MODEL = "provider/model";
+  globalThis.fetch = (async () => new Response(JSON.stringify({ answers: { dissatisfaction: { noul: 0.9 } } }))) as typeof fetch;
+  // The stored complaint contains a hard newline mid-sentence; the model quotes it with a space.
+  const complaint = "жду отчет почему мы не до последних версий все обновили и меня не\nпосвятил, поподробней";
+  const evidence = "меня не посвятил, поподробней";
+  const app = harness(root, async () => ({ stopReason: "stop", content: [{ type: "text", text: JSON.stringify({ action: "save", rule: "Report decisions", reason: "reason", evidence }) }] }));
+  try {
+    await app.fire("session_start");
+    enqueue(root, complaint, "episode");
+    // The input itself is enqueued; use the quote so both queued jobs validate cleanly.
+    app.fire("input", { text: evidence, source: "interactive" });
+    await until(() => pending(root).length === 0);
+    assert.equal(readMemory(root).length, 1);
+    assert.equal(app.notices.some(x => x.includes("not a quote")), false);
+  } finally {
+    app.fire("session_shutdown");
+    globalThis.fetch = fetchBefore;
+    if (tokenBefore === undefined) delete process.env.JEV_TOKEN; else process.env.JEV_TOKEN = tokenBefore;
+    if (modelBefore === undefined) delete process.env.PI_COMMIT_MODEL; else process.env.PI_COMMIT_MODEL = modelBefore;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a second session holding the worker lock does not spin", async () => {
   const root = mkdtempSync(join(tmpdir(), "feedback-lock-"));
   const app = harness(root, async () => { throw new Error("should not analyze"); });

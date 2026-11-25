@@ -36,6 +36,14 @@ export async function detectComplaint(text: string, token: string, fetcher: type
 }
 
 type Analysis = { action: "save" | "skip"; rule?: string; reason?: string; evidence?: string };
+
+// Terminal input can wrap mid-sentence, so stored complaints contain hard newlines inside a sentence.
+// Models quote them with ordinary spaces; require a contiguous word-for-word quote, but compare
+// with whitespace runs collapsed so line wrapping alone cannot invalidate genuine evidence.
+export function isQuoteOfUser(complaint: string, evidence: string): boolean {
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, " ").trim();
+  return normalize(complaint).includes(normalize(evidence));
+}
 export function parseAnalysis(raw: string): Analysis {
   const value: unknown = JSON.parse(raw.trim());
   if (!value || typeof value !== "object") throw new Error("Invalid model output");
@@ -133,7 +141,7 @@ export default function (pi: ExtensionAPI) {
               stage = "analysis";
               const result = await analyze(ctx, job, project);
               if (result.action === "save") {
-                if (!job.complaint.toLocaleLowerCase().includes(result.evidence!.trim().toLocaleLowerCase())) {
+                if (!isQuoteOfUser(job.complaint, result.evidence!)) {
                   throw new Error("Analysis evidence is not a quote from the user");
                 }
                 const added = storeMemory(project, { rule: result.rule!, reason: result.reason!, evidence: result.evidence! });
