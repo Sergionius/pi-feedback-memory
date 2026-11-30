@@ -35,6 +35,11 @@ export async function detectComplaint(text: string, token: string, fetcher: type
   return probability;
 }
 
+// Prefer the extension-specific setting; retain the old name for existing installations.
+export function feedbackModel(): string {
+  return process.env.PI_FEEDBACK_MEMORY_MODEL?.trim() || process.env.PI_COMMIT_MODEL?.trim() || "";
+}
+
 type Analysis = { action: "save" | "skip"; rule?: string; reason?: string; evidence?: string };
 
 // Terminal input can wrap mid-sentence, so stored complaints contain hard newlines inside a sentence.
@@ -56,11 +61,11 @@ export function parseAnalysis(raw: string): Analysis {
 }
 
 async function analyze(ctx: ExtensionContext, job: ReturnType<typeof readJob>, root: string): Promise<Analysis> {
-  const configured = process.env.PI_COMMIT_MODEL?.trim() ?? "";
+  const configured = feedbackModel();
   const slash = configured.indexOf("/");
-  if (slash <= 0 || slash === configured.length - 1) throw new Error("PI_COMMIT_MODEL must be provider/model");
+  if (slash <= 0 || slash === configured.length - 1) throw new Error("PI_FEEDBACK_MEMORY_MODEL must be provider/model");
   const model = ctx.modelRegistry.find(configured.slice(0, slash), configured.slice(slash + 1));
-  if (!model) throw new Error("PI_COMMIT_MODEL is unavailable in Pi");
+  if (!model) throw new Error("PI_FEEDBACK_MEMORY_MODEL is unavailable in Pi");
   const existing = memoryPrompt(readMemory(root));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60_000);
@@ -118,7 +123,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       try {
-        const model = process.env.PI_COMMIT_MODEL?.trim() ?? "";
+        const model = feedbackModel();
         const cooldown = readCooldown(project);
         if (cooldown && (cooldown.model === model || cooldown.model === "jev-latest") && Date.parse(cooldown.until) > Date.now()) {
           failed = true;

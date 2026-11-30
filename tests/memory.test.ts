@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acquireWorker, enqueue, episodeFromEntries, finishJob, memoryPrompt, pending, readCooldown, readJob, readMemory, saveCooldown, saveJob, storeMemory } from "../extensions/lib/memory.ts";
-import { detectComplaint, isQuotaError, parseAnalysis, retryDelay } from "../extensions/feedback-memory.ts";
+import { detectComplaint, feedbackModel, isQuotaError, parseAnalysis, retryDelay } from "../extensions/feedback-memory.ts";
 
 test("episode includes last request, assistant answer and tool names but not tool output/thinking/commands", () => {
   const episode = episodeFromEntries([
@@ -82,6 +82,25 @@ test("quota detection is explicit; other failures back off without losing the jo
   assert.equal(retryDelay(1), 60_000);
   assert.equal(retryDelay(2), 120_000);
   assert.equal(retryDelay(100), 3_600_000);
+});
+
+test("feedback-specific model wins; legacy setting remains a fallback", () => {
+  const current = process.env.PI_FEEDBACK_MEMORY_MODEL;
+  const legacy = process.env.PI_COMMIT_MODEL;
+  try {
+    process.env.PI_COMMIT_MODEL = "legacy/model";
+    delete process.env.PI_FEEDBACK_MEMORY_MODEL;
+    assert.equal(feedbackModel(), "legacy/model");
+    process.env.PI_FEEDBACK_MEMORY_MODEL = " new/model ";
+    assert.equal(feedbackModel(), "new/model");
+    process.env.PI_FEEDBACK_MEMORY_MODEL = " ";
+    assert.equal(feedbackModel(), "legacy/model");
+  } finally {
+    if (current === undefined) delete process.env.PI_FEEDBACK_MEMORY_MODEL;
+    else process.env.PI_FEEDBACK_MEMORY_MODEL = current;
+    if (legacy === undefined) delete process.env.PI_COMMIT_MODEL;
+    else process.env.PI_COMMIT_MODEL = legacy;
+  }
 });
 
 test("analysis must be valid structured JSON and can abstain", () => {

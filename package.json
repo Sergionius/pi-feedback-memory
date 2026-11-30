@@ -2,6 +2,7 @@
   "name": "pi-feedback-memory",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "pi": {
     "extensions": ["./extensions/feedback-memory.ts"]
