@@ -8,7 +8,7 @@ Requires Pi 1.5.0+, Node.js 22+, a Git repository for each project, a [Jev API t
 
 Set `JEV_TOKEN` and `PI_FEEDBACK_MEMORY_MODEL` in the **Pi process environment** (not in project files). The model value is a Pi `provider/model` identifier for which Pi has credentials, for example `zai/glm-5.3-flash` if available in your installation. Environment variables in `.zshrc` only apply if Pi was launched from a shell that inherited them; GUI launches may need separate environment setup. The former `PI_COMMIT_MODEL` variable remains supported as a fallback; `PI_FEEDBACK_MEMORY_MODEL` takes precedence when both are set.
 
-Once the repository is public, install it as a Pi package:
+Install the public repository as a Pi package:
 
 ```sh
 pi install git:github.com/Sergionius/pi-feedback-memory
